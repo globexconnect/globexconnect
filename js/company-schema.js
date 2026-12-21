@@ -13,7 +13,7 @@
 
 const STATES = "Tamil Nadu";
 
-export const GROUPS = ["Operations", "Customer care", "Finance", "Fleet", "Parties", "Organisation", "Admin"];
+export const GROUPS = ["Operations", "Customer care", "Finance", "Financial reports", "Fleet", "Parties", "Organisation", "Admin"];
 
 // Finance pages. They are drawn by company-finance.js and keep their data in
 // Supabase (see js/finance-store.js), not in TABLES. Access works the same way:
@@ -26,6 +26,10 @@ export const FINANCE_PAGES = {
   receivables: { label: "Receivables", group: "Finance", about: "What each customer still owes, by how long it is overdue." },
   payment_voucher: { label: "Payments made", group: "Finance", about: "Lorry hire, diesel, toll, salaries, rent and other payments from cash or bank." },
   ledger: { label: "Ledgers", group: "Finance", about: "Chart of accounts with balances (trial balance). Open a ledger for its statement." },
+  balance_sheet: { label: "Balance sheet", group: "Financial reports", about: "What the company owns and owes at the end of the chosen period." },
+  profit_loss: { label: "Profit and loss", group: "Financial reports", about: "Income and expenses for the chosen period, with gross and net profit." },
+  trial_balance: { label: "Trial balance", group: "Financial reports", about: "Every ledger's opening balance, movement in the chosen period and closing balance." },
+  cash_flow: { label: "Cash flow", group: "Financial reports", about: "Money in and out of cash and bank in the chosen period, by activity." },
 };
 export const FINANCE_KEYS = Object.keys(FINANCE_PAGES);
 
@@ -40,7 +44,7 @@ export const ROLES = {
     label: "Captain manager", about: "Own drivers and own trucks.", pages: ["driver", "vehicle", "vehicle_document", "employee"],
     scope: { vehicle: (r) => r.ownership === "OWN", driver: (r) => !r.transporter_id },
   },
-  ACCOUNTANT: { label: "Finance", about: "Orders, invoices, payments, receivables and ledgers.", pages: ["fin_overview", "sales_order", "sales_invoice", "payment_receipt", "receivables", "payment_voucher", "ledger", "party", "party_address"] },
+  ACCOUNTANT: { label: "Finance", about: "Orders, invoices, payments, receivables, ledgers and financial reports.", pages: ["fin_overview", "sales_order", "sales_invoice", "payment_receipt", "receivables", "payment_voucher", "ledger", "balance_sheet", "profit_loss", "trial_balance", "cash_flow", "party", "party_address"] },
   CUSTOMER_EXECUTIVE: { label: "Customer executive", about: "Quote requests and complaint tickets from every portal.", pages: ["quote_request", "support_ticket"] },
   FLEET_MANAGER: {
     label: "Fleet manager", about: "Fleet companies, freelance truck owners and their trucks.", pages: ["transporter", "vehicle", "vehicle_document", "driver"],

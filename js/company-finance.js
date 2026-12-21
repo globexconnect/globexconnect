@@ -270,6 +270,10 @@ export async function renderFinance(view, key, sub, user) {
       receivables: () => receivables(snap),
       payment_voucher: () => (id === "new" ? paymentForm(snap, params(query)) : paymentList(snap)),
       ledger: () => (id === "new" ? ledgerForm(snap, null) : id.startsWith("edit-") ? ledgerForm(snap, Number(id.slice(5))) : Number(id) ? statement(snap, Number(id), params(query)) : ledgerList(snap)),
+      balance_sheet: () => report(snap, "balance_sheet", balanceSheet),
+      profit_loss: () => report(snap, "profit_loss", profitLoss),
+      trial_balance: () => report(snap, "trial_balance", trialBalance),
+      cash_flow: () => report(snap, "cash_flow", cashFlow),
     };
     view.replaceChildren(...[pages[key]()].flat().filter(Boolean));
   } catch (error) {
@@ -1291,4 +1295,299 @@ function statement(snap, id, query) {
   const section = el("section", null, "tk-panel fin-statement");
   section.append(box("tk-panel-head", el("h2", `${l.ledger_name}${branchFilter ? ` · ${branchName(snap, branchFilter)}` : ""}`)), out);
   return [box("tk-hello", el("h1", "Ledger statement"), el("p", info)), tools, flashNote(), section];
+}
+
+// --------------------------------------------------------- Financial reports
+//
+// Balance sheet, profit and loss, trial balance and cash flow, each for one
+// period: a day, a week (Monday to Sunday), a month, a quarter, a half year
+// or a financial year (April to March). The period stays the same when moving
+// between the four reports.
+
+const PERIODS = { DAY: "Day-wise", WEEK: "Weekly", MONTH: "Monthly", QUARTER: "Quarterly", HALF: "Half-yearly", YEAR: "Yearly" };
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const asDate = (s) => new Date(`${s}T00:00:00`);
+const shiftDay = (s, days) => {
+  const d = asDate(s);
+  d.setDate(d.getDate() + days);
+  return ymd(d);
+};
+const monthFmt = new Intl.DateTimeFormat("en-IN", { month: "short", year: "numeric" });
+const shortFmt = new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short" });
+
+/** {from, to, label} of the period of this type that contains the date. */
+export function periodOf(type, date) {
+  const d = asDate(date);
+  const y = d.getFullYear();
+  const m = d.getMonth(); // 0 = January
+  const fyYear = m >= 3 ? y : y - 1;
+  const fy = `${fyYear}-${String(fyYear + 1).slice(2)}`;
+  const months = (start, count) => [ymd(start), ymd(new Date(start.getFullYear(), start.getMonth() + count, 0))];
+  const k = (m + 9) % 12; // months since April
+  let from;
+  let to;
+  let label;
+  if (type === "DAY") {
+    from = to = date;
+    label = fmtDate(date);
+  } else if (type === "WEEK") {
+    from = shiftDay(date, -((d.getDay() + 6) % 7));
+    to = shiftDay(from, 6);
+    label = `${shortFmt.format(asDate(from))} – ${fmtDate(to)}`;
+  } else if (type === "MONTH") {
+    [from, to] = months(new Date(y, m, 1), 1);
+    label = monthFmt.format(d);
+  } else if (type === "QUARTER") {
+    [from, to] = months(new Date(fyYear, 3 + Math.floor(k / 3) * 3, 1), 3);
+    label = `Q${Math.floor(k / 3) + 1} ${fy} (${monthFmt.format(asDate(from))} – ${monthFmt.format(asDate(to))})`;
+  } else if (type === "HALF") {
+    [from, to] = months(new Date(fyYear, 3 + Math.floor(k / 6) * 6, 1), 6);
+    label = `H${Math.floor(k / 6) + 1} ${fy} (${monthFmt.format(asDate(from))} – ${monthFmt.format(asDate(to))})`;
+  } else {
+    [from, to] = months(new Date(fyYear, 3, 1), 12);
+    label = `Financial year ${fy}`;
+  }
+  return { from, to, label };
+}
+
+let reportPeriod = (() => {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem("fin-period"));
+    if (PERIODS[saved?.type] && /^\d{4}-\d{2}-\d{2}$/.test(saved.date)) return saved;
+  } catch {
+    /* use the default */
+  }
+  return { type: "MONTH", date: dayOffset(0) };
+})();
+
+/** Shared page frame: period and branch filters, print, and the report drawn below. */
+function report(snap, key, build) {
+  const out = el("div", null, "fin-stack fin-report");
+  const type = select("period", Object.entries(PERIODS), reportPeriod.type);
+  type.className = "tk-input fin-filter";
+  type.setAttribute("aria-label", "Period");
+  const date = input("period_date", { type: "date", value: reportPeriod.date });
+  date.setAttribute("aria-label", "Any date in the period");
+  const label = el("b", null, "fin-period-label");
+  const draw = () => {
+    if (!date.value) return;
+    reportPeriod = { type: type.value, date: date.value };
+    sessionStorage.setItem("fin-period", JSON.stringify(reportPeriod));
+    const period = periodOf(type.value, date.value);
+    label.textContent = period.label;
+    out.replaceChildren(...[build(snap, period)].flat().filter(Boolean));
+  };
+  const step = (dir) => () => {
+    const p = periodOf(type.value, date.value || dayOffset(0));
+    date.value = dir < 0 ? shiftDay(p.from, -1) : shiftDay(p.to, 1);
+    draw();
+  };
+  const prev = button("‹", "btn btn-ghost-dark fin-step", step(-1));
+  prev.setAttribute("aria-label", "Previous period");
+  const next = button("›", "btn btn-ghost-dark fin-step", step(1));
+  next.setAttribute("aria-label", "Next period");
+  type.addEventListener("change", draw);
+  date.addEventListener("change", draw);
+  const tools = box("co-tools fin-tools no-print", type, box("fin-range", prev, date, next), branchPicker(snap, draw), button("Print", "btn btn-dark", () => window.print()));
+  const heading = box("fin-period", el("span", "Period"), label, branchFilter ? el("span", `· ${branchName(snap, branchFilter)}`) : null);
+  draw();
+  return [header(key), tools, heading, out];
+}
+
+/** Per ledger: balance before `from` (with opening), and debits and credits from `from` to `to`. Positive = debit. */
+function movements(snap, from, to) {
+  const m = new Map(snap.ledgers.map((l) => [l.ledger_id, { before: openingOf(l, branchFilter), dr: 0, cr: 0 }]));
+  for (const e of snap.entries) {
+    if (!inBranch(e) || e.voucher_date > to) continue;
+    const row = m.get(e.ledger_id);
+    if (!row) continue;
+    if (e.voucher_date < from) row.before += Number(e.debit) - Number(e.credit);
+    else {
+      row.dr += Number(e.debit);
+      row.cr += Number(e.credit);
+    }
+  }
+  for (const row of m.values()) {
+    row.before = r2(row.before);
+    row.dr = r2(row.dr);
+    row.cr = r2(row.cr);
+    row.close = r2(row.before + row.dr - row.cr);
+  }
+  return m;
+}
+const natureOf = (snap, l) => snap.group.get(l.group_id)?.nature;
+const groupOf = (snap, l) => snap.group.get(l.group_id);
+const isDirect = (g) => /^direct/i.test(g?.group_name ?? "");
+const zero = (n) => Math.abs(n) < 0.005;
+const strong = (text) => el("b", text);
+/** Rows of [label, amount] grouped under their account group, with a subtotal per group. */
+function groupedRows(snap, items) {
+  const groups = new Map();
+  for (const it of items) {
+    const g = groupOf(snap, it.l);
+    if (!groups.has(g.group_id)) groups.set(g.group_id, { g, items: [] });
+    groups.get(g.group_id).items.push(it);
+  }
+  const rows = [];
+  for (const { g, items: list } of [...groups.values()].sort((a, b) => a.g.sort_order - b.g.sort_order)) {
+    rows.push([strong(g.group_name), strong(money(list.reduce((s, i) => s + i.amount, 0)))]);
+    for (const it of list.sort((a, b) => a.l.ledger_name.localeCompare(b.l.ledger_name))) rows.push([box("fin-indent", link(it.l.ledger_name, `#ledger/${it.l.ledger_id}`)), money(it.amount)]);
+  }
+  return rows;
+}
+const AMOUNT_COLS = [{ label: "Particulars" }, { label: "Amount", num: true }];
+
+function trialBalance(snap, period) {
+  const m = movements(snap, period.from, period.to);
+  const rows = snap.ledgers
+    .map((l) => ({ l, g: groupOf(snap, l), ...m.get(l.ledger_id) }))
+    .filter((r) => !zero(r.before) || r.dr || r.cr)
+    .sort((a, b) => a.g.sort_order - b.g.sort_order || a.l.ledger_name.localeCompare(b.l.ledger_name));
+  if (!rows.length) return panel("Trial balance", el("p", "No balances or entries in this period.", "tk-empty"));
+  const sum = (f) => r2(rows.reduce((s, r) => s + f(r), 0));
+  const closeDr = sum((r) => Math.max(r.close, 0));
+  const closeCr = sum((r) => Math.max(-r.close, 0));
+  const tally = zero(closeDr - closeCr);
+  return panel(`Trial balance · ${fmtDate(period.from)} to ${fmtDate(period.to)}`, table(
+    [{ label: "Ledger" }, { label: "Group" }, { label: "Opening", num: true }, { label: "Debit", num: true }, { label: "Credit", num: true }, { label: "Closing debit", num: true }, { label: "Closing credit", num: true }],
+    rows.map((r) => [link(r.l.ledger_name, `#ledger/${r.l.ledger_id}?from=${period.from}&to=${period.to}`), r.g.group_name, drCr(r.before), r.dr ? money(r.dr) : "", r.cr ? money(r.cr) : "",
+      r.close > 0.004 ? money(r.close) : "", r.close < -0.004 ? money(-r.close) : ""]),
+    [strong("Total"), tally || branchFilter ? "" : pill("Does not tally", "is-off"), "", strong(money(sum((r) => r.dr))), strong(money(sum((r) => r.cr))), strong(money(closeDr)), strong(money(closeCr))],
+  ));
+}
+
+function profitLoss(snap, period) {
+  const m = movements(snap, period.from, period.to);
+  const items = snap.ledgers
+    .filter((l) => ["INCOME", "EXPENSE"].includes(natureOf(snap, l)))
+    .map((l) => {
+      const { dr, cr } = m.get(l.ledger_id);
+      return { l, g: groupOf(snap, l), amount: r2(natureOf(snap, l) === "INCOME" ? cr - dr : dr - cr) };
+    })
+    .filter((i) => !zero(i.amount));
+  const pick = (nature, direct) => items.filter((i) => i.g.nature === nature && isDirect(i.g) === direct);
+  const total = (list) => r2(list.reduce((s, i) => s + i.amount, 0));
+  const dIn = pick("INCOME", true);
+  const dEx = pick("EXPENSE", true);
+  const iIn = pick("INCOME", false);
+  const iEx = pick("EXPENSE", false);
+  const gross = r2(total(dIn) - total(dEx));
+  const net = r2(gross + total(iIn) - total(iEx));
+  const income = total(dIn) + total(iIn);
+
+  const stats = box("co-stats");
+  const tile = (value, label, alert) => stats.append(box(`tk-stat${alert ? " is-alert" : ""}`, el("b", value), el("span", label)));
+  tile(money0(income), "Total income");
+  tile(money0(total(dEx) + total(iEx)), "Total expenses");
+  tile(money0(gross), gross < 0 ? "Gross loss" : "Gross profit", gross < 0);
+  tile(money0(net), net < 0 ? "Net loss" : "Net profit", net < 0);
+
+  const section = (title, list, emptyText) => panel(title, list.length ? table(AMOUNT_COLS, groupedRows(snap, list), [strong(`Total ${title.toLowerCase()}`), strong(money(total(list)))]) : el("p", emptyText, "tk-empty"));
+  const result = (labelText, value) => table(AMOUNT_COLS, [], [strong(value < 0 ? labelText.replace("profit", "loss") : labelText), strong(money(Math.abs(value)))]);
+  return [
+    stats,
+    box("co-two", section("Direct income", dIn, "No direct income in this period."), section("Direct expenses", dEx, "No direct expenses in this period.")),
+    panel("Gross profit", result("Gross profit (direct income − direct expenses)", gross)),
+    box("co-two", section("Indirect income", iIn, "No indirect income in this period."), section("Indirect expenses", iEx, "No indirect expenses in this period.")),
+    panel("Net profit", result("Net profit (gross profit + indirect income − indirect expenses)", net)),
+  ];
+}
+
+function balanceSheet(snap, period) {
+  const m = movements(snap, period.from, period.to);
+  const close = (l) => m.get(l.ledger_id).close;
+  const side = (natures, sign) => snap.ledgers.filter((l) => natures.includes(natureOf(snap, l))).map((l) => ({ l, amount: r2(sign * close(l)) })).filter((i) => !zero(i.amount));
+  const liabilities = side(["CAPITAL", "LIABILITY"], -1);
+  const assets = side(["ASSET"], 1);
+  // Income and expenses not yet closed to capital: the profit (or loss) to date.
+  const profit = r2(-snap.ledgers.filter((l) => ["INCOME", "EXPENSE"].includes(natureOf(snap, l))).reduce((s, l) => s + close(l), 0));
+  const total = (list) => r2(list.reduce((s, i) => s + i.amount, 0));
+  const assetTotal = total(assets);
+  let liabTotal = r2(total(liabilities) + profit);
+  const diff = r2(assetTotal - liabTotal);
+
+  const liabRows = groupedRows(snap, liabilities);
+  liabRows.push([strong(profit < 0 ? "Profit and loss account (loss to date)" : "Profit and loss account (profit to date)"), strong(money(profit))]);
+  if (!zero(diff)) {
+    liabRows.push([el("span", "Difference in opening balances", "fin-danger"), el("span", money(diff), "fin-danger")]);
+    liabTotal = assetTotal;
+  }
+  const asAt = fmtDate(period.to);
+  const note = !zero(diff) ? el("p", "Opening balances of the ledgers do not tally. Check them on the Ledgers page.", "tk-msg is-error") : null;
+  return [
+    note,
+    box("co-two",
+      panel(`Capital and liabilities · as at ${asAt}`, table(AMOUNT_COLS, liabRows, [strong("Total"), strong(money(liabTotal))])),
+      panel(`Assets · as at ${asAt}`, assets.length ? table(AMOUNT_COLS, groupedRows(snap, assets), [strong("Total"), strong(money(assetTotal))]) : el("p", "No assets recorded yet.", "tk-empty"))),
+  ];
+}
+
+const ACTIVITIES = { OPERATING: "Operating activities", INVESTING: "Investing activities", FINANCING: "Financing activities" };
+function activityOf(snap, l) {
+  const g = groupOf(snap, l);
+  if (/fixed asset|investment/i.test(g?.group_name ?? "")) return "INVESTING";
+  if (g?.nature === "CAPITAL" || /capital|loan/i.test(g?.group_name ?? "")) return "FINANCING";
+  return "OPERATING";
+}
+
+function cashFlow(snap, period) {
+  const cash = new Set(snap.ledgers.filter((l) => isCashBank(snap, l)).map((l) => l.ledger_id));
+  const m = movements(snap, period.from, period.to);
+  const opening = r2([...cash].reduce((s, id) => s + m.get(id).before, 0));
+  const closing = r2([...cash].reduce((s, id) => s + m.get(id).close, 0));
+
+  // Each voucher that moves cash or bank: the other ledgers in it say where the money came from or went.
+  const byVoucher = new Map();
+  for (const e of snap.entries) {
+    if (!inBranch(e) || e.voucher_date < period.from || e.voucher_date > period.to) continue;
+    if (!byVoucher.has(e.voucher_id)) byVoucher.set(e.voucher_id, []);
+    byVoucher.get(e.voucher_id).push(e);
+  }
+  const flows = new Map(); // ledger_id -> {in, out}
+  let receipts = 0;
+  let payments = 0;
+  for (const list of byVoucher.values()) {
+    if (!list.some((e) => cash.has(e.ledger_id))) continue;
+    for (const e of list) {
+      if (cash.has(e.ledger_id)) continue; // cash to bank and back is not a flow
+      const f = flows.get(e.ledger_id) ?? { in: 0, out: 0 };
+      f.in += Number(e.credit);
+      f.out += Number(e.debit);
+      flows.set(e.ledger_id, f);
+    }
+  }
+  const sections = [];
+  const nets = [];
+  let net = 0;
+  for (const [act, title] of Object.entries(ACTIVITIES)) {
+    const rows = [...flows]
+      .map(([id, f]) => ({ l: snap.ledger.get(id), in: r2(f.in), out: r2(f.out) }))
+      .filter((r) => r.l && activityOf(snap, r.l) === act && (r.in || r.out))
+      .sort((a, b) => a.l.ledger_name.localeCompare(b.l.ledger_name));
+    const tin = r2(rows.reduce((s, r) => s + r.in, 0));
+    const tout = r2(rows.reduce((s, r) => s + r.out, 0));
+    receipts += tin;
+    payments += tout;
+    net += tin - tout;
+    nets.push(r2(tin - tout));
+    sections.push(panel(title, rows.length
+      ? table([{ label: "Ledger" }, { label: "Group" }, { label: "Money in", num: true }, { label: "Money out", num: true }, { label: "Net", num: true }],
+        rows.map((r) => [link(r.l.ledger_name, `#ledger/${r.l.ledger_id}?from=${period.from}&to=${period.to}`), groupOf(snap, r.l)?.group_name ?? "-", r.in ? money(r.in) : "", r.out ? money(r.out) : "", money(r2(r.in - r.out))]),
+        [strong(`Net cash from ${title.toLowerCase()}`), "", strong(money(tin)), strong(money(tout)), strong(money(r2(tin - tout)))])
+      : el("p", `No cash moved for ${title.toLowerCase()} in this period.`, "tk-empty")));
+  }
+  net = r2(net);
+  const stats = box("co-stats");
+  const tile = (value, label, alert) => stats.append(box(`tk-stat${alert ? " is-alert" : ""}`, el("b", value), el("span", label)));
+  tile(money0(opening), "Opening cash and bank");
+  tile(money0(receipts), "Money in");
+  tile(money0(payments), "Money out");
+  tile(money0(net), "Net change", net < 0);
+  tile(money0(closing), "Closing cash and bank", closing < 0);
+  const summary = panel("Summary", table(AMOUNT_COLS, [
+    [`Cash and bank at ${fmtDate(period.from)} (opening)`, money(opening)],
+    ...Object.values(ACTIVITIES).map((title, i) => [`Net cash from ${title.toLowerCase()}`, money(nets[i])]),
+    [strong("Net increase or decrease"), strong(money(net))],
+  ], [strong(`Cash and bank at ${fmtDate(period.to)} (closing)`), strong(money(closing))]));
+  return [stats, ...sections, summary];
 }

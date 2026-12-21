@@ -71,6 +71,13 @@
 .fin-check { display: flex; align-items: center; gap: 8px; font-size: .88rem; }
 .fin-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent-dark); }
 .fin-range { display: flex; align-items: center; gap: 8px; font-size: .88rem; color: var(--muted); }
+.fin-period { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: -4px 0 18px; font-size: .92rem; color: var(--muted); }
+.fin-period b { color: var(--text); font-weight: 600; font-size: 1.02rem; }
+.fin-step { min-height: 40px; min-width: 40px; padding: 0 12px; font-size: 1.1rem; }
+.fin-report .tk-table tfoot td { border-top: 2px solid var(--line); }
+.fin-indent { padding-left: 18px; }
+.fin-report .co-two .tk-table { min-width: 0; }
+.fin-report .co-two .tk-table td:first-child { white-space: normal; }
 .fin-range input { height: 40px; padding: 0 10px; border: 1px solid #cfd6df; border-radius: 10px; font: 400 .9rem var(--font-body); }
 .fin-danger { color: var(--err); }
 .fin-signin { max-width: 640px; }
