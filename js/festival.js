@@ -139,7 +139,7 @@ function show({ id, days, year }, always) {
 
   let stopShow = () => {};
   if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    import("./festival-effects.js?v=20261217").then(({ play }) => (stopShow = play(id, f))).catch(() => {});
+    import("./festival-effects.js").then(({ play }) => (stopShow = play(id, f))).catch(() => {});
   }
   let over = false;
   const end = () => {
