@@ -19,7 +19,7 @@ const FY_NOW = (() => {
   return d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;
 })();
 const fyLabel = (y) => `${y}-${String(y + 1).slice(2)}`;
-const FY_CHOICES = Object.fromEntries(Array.from({ length: 8 }, (_, i) => FY_NOW + 2 - i).map((y) => [fyLabel(y), `FY ${fyLabel(y)} (Apr ${y} – Mar ${y + 1})`]));
+export const FY_CHOICES = Object.fromEntries(Array.from({ length: 8 }, (_, i) => FY_NOW + 2 - i).map((y) => [fyLabel(y), `FY ${fyLabel(y)} (Apr ${y} – Mar ${y + 1})`]));
 
 export const GROUPS = ["Operations", "Customer care", "Finance", "Financial reports", "Fleet", "Parties", "Organisation", "Admin"];
 
@@ -395,7 +395,7 @@ export const TABLES = {
       { name: "email", label: "Email", type: "text", max: 150, format: "email", list: true },
       { name: "website", label: "Website", type: "text", max: 150 },
       { name: "current_fy", label: "Financial year in use", type: "select", required: true, default: fyLabel(FY_NOW), list: true, options: FY_CHOICES,
-        hint: "Finance screens and reports open on this year. Change it to look back at, or start, another year." },
+        hint: "Finance screens and reports open on this year. You can also change it from the year in the page header." },
       { name: "is_active", label: "Active", type: "bool", default: true },
     ],
   },

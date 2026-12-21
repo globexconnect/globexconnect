@@ -273,8 +273,16 @@ export function fyName(date) {
 }
 /** The financial year chosen on the Company page, else the one today falls in. */
 export function activeFy() {
-  const set = db.rows("company")[0]?.current_fy;
+  const set = db.rows("company")[0]?.current_fy ?? localStorage.getItem(FY_KEY);
   return /^\d{4}-\d{2}$/.test(set ?? "") ? set : fyName(dayOffset(0));
+}
+// Used only until the company details are saved; after that the year lives on the company record.
+const FY_KEY = "globeexpress-fy";
+/** Changes the financial year in use (from the header or the Company page). */
+export async function setActiveFy(fy) {
+  const company = db.rows("company")[0];
+  if (company) await db.update("company", company.company_id, { current_fy: fy });
+  else localStorage.setItem(FY_KEY, fy);
 }
 /** First and last day of a financial year such as '2026-27'. */
 export function fyRange(fy = activeFy()) {

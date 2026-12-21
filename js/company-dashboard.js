@@ -1,8 +1,8 @@
 // Company portal: sidebar, dashboard and one generic list + form screen that is
 // driven by the table definitions in company-schema.js.
-import { TABLES, GROUPS, FORMATS, UPPER_FORMATS, ROLES, FINANCE_PAGES, TICKET_DONE } from "./company-schema.js";
+import { TABLES, GROUPS, FORMATS, UPPER_FORMATS, ROLES, FINANCE_PAGES, TICKET_DONE, FY_CHOICES } from "./company-schema.js";
 import { renderFinance, financeTiles, resetFinance } from "./company-finance.js";
-import { db, session, dayOffset, pagesFor, visibleRows, bookTrip, setTripStatus, nextStatus, stampTicket, ONLINE, activeFy } from "./company-store.js";
+import { db, session, dayOffset, pagesFor, visibleRows, bookTrip, setTripStatus, nextStatus, stampTicket, ONLINE, activeFy, setActiveFy } from "./company-store.js";
 import { cleanVehicleNumber } from "./trucker-api.js";
 import { countUp } from "./motion.js";
 
@@ -163,10 +163,27 @@ window.addEventListener("hashchange", route);
 
 /** Financial year in the header, on every screen. Admins can click it to change it. */
 function showFy() {
-  const badge = $("user-fy");
-  badge.textContent = `FY ${activeFy()}`;
-  if (can("company")) badge.href = "#company";
-  else badge.removeAttribute("href");
+  const slot = $("user-fy");
+  const fy = activeFy();
+  // Whoever may edit the company record picks the year here; everyone else just sees it.
+  if (!can("company")) return slot.replaceChildren(el("span", `FY ${fy}`, "co-fy"));
+  const pick = el("select", null, "co-fy");
+  pick.setAttribute("aria-label", "Financial year in use");
+  pick.title = "Financial year in use. Every screen follows it.";
+  const choices = { ...FY_CHOICES };
+  if (!choices[fy]) choices[fy] = fy; // a year set long ago stays visible
+  for (const value of Object.keys(choices).sort().reverse()) pick.append(new Option(`FY ${value}`, value));
+  pick.value = fy;
+  pick.addEventListener("change", async () => {
+    pick.disabled = true;
+    try {
+      await setActiveFy(pick.value);
+    } catch (error) {
+      alert(`Could not change the year: ${error.message}`);
+    }
+    route(); // redraws the screen in the new year and this control with it
+  });
+  slot.replaceChildren(pick);
 }
 
 // ---------------------------------------------------------------- Dashboard
@@ -625,7 +642,9 @@ function buildForm(table, row, message) {
   const inputs = new Map();
   for (const col of def.columns) {
     const field = el("div", null, `tk-field${col.wide ? " wide" : ""}${col.type === "bool" ? " co-check" : ""}`);
-    const input = buildInput(col, editing ? row[col.name] : col.default ?? null);
+    // A year picked in the header before the company was saved carries over.
+    const fallback = col.name === "current_fy" ? activeFy() : col.default ?? null;
+    const input = buildInput(col, editing ? row[col.name] ?? fallback : fallback);
     const label = el("label", col.label);
     label.htmlFor = input.id;
     if (!col.required && col.type !== "bool") label.append(" ", el("span", "optional", "optional"));
