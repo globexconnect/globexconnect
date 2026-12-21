@@ -181,7 +181,15 @@ bookForm.addEventListener("submit", async (event) => {
 
 const renderTickets = initTickets({
   raise: (f) => customer.raiseTicket(f),
-  list: () => customer.tickets(),
+  list: async () => {
+    const tickets = await customer.tickets();
+    // Ticket figures on the My bookings page: open = not yet picked up, pending = being worked on.
+    $("stat-tickets").textContent = tickets.length;
+    $("stat-tickets-open").textContent = tickets.filter((t) => t.status === "OPEN").length;
+    $("stat-tickets-pending").textContent = tickets.filter((t) => ["IN_PROGRESS", "WAITING"].includes(t.status)).length;
+    countUp($("view-bookings"));
+    return tickets;
+  },
   trips: async () => (await customer.bookings()).map((t) => [t.id, `${t.trip_no} · ${t.from} to ${t.to}`]),
 });
 

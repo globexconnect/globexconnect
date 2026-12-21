@@ -168,7 +168,10 @@ function renderDashboard() {
   const licences = rowsOf("driver").filter((d) => d.is_active && expiryFlag(d.license_expiry));
   const customers = db.rows("party").filter((p) => p.party_type !== "SUPPLIER");
   const newLeads = db.rows("quote_request").filter((q) => q.status === "NEW");
-  const openTickets = db.rows("support_ticket").filter((t) => !TICKET_DONE.includes(t.status));
+  const allTickets = db.rows("support_ticket");
+  const openTickets = allTickets.filter((t) => !TICKET_DONE.includes(t.status));
+  const newTickets = allTickets.filter((t) => t.status === "OPEN");
+  const pendingTickets = allTickets.filter((t) => ["IN_PROGRESS", "WAITING"].includes(t.status));
 
   const head = el("div", null, "tk-hello");
   head.append(
@@ -193,7 +196,9 @@ function renderDashboard() {
   stat(planned.length, "Planned trips", "shipment");
   stat(waiting.length, "Bookings awaiting a truck", "shipment", waiting.length > 0);
   stat(newLeads.length, "New leads", "quote_request", newLeads.length > 0);
-  stat(openTickets.length, "Open complaint tickets", "support_ticket", openTickets.length > 0);
+  stat(allTickets.length, "Total tickets", "support_ticket");
+  stat(newTickets.length, "Open tickets", "support_ticket", newTickets.length > 0);
+  stat(pendingTickets.length, "Pending tickets", "support_ticket", pendingTickets.length > 0);
   stat(customers.length, "Customers", "party");
   stat(db.rows("employee").filter((e) => e.is_active).length, "Employees", "employee");
   stat(docs.length, "Truck papers expiring", "vehicle_document", docs.length > 0);

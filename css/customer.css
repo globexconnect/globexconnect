@@ -1,5 +1,8 @@
 /* Customer pages. Loaded after styles.css and trucker.css, whose layout they reuse. */
 .cu-stats { grid-template-columns: repeat(4, 1fr); }
+.cu-ticket-stats { margin-top: 16px; }
+.cu-ticket-stats .tk-stat { text-decoration: none; color: inherit; transition: border-color .2s, box-shadow .2s; }
+.cu-ticket-stats .tk-stat:hover { border-color: var(--accent); box-shadow: 0 6px 18px rgba(10,17,28,.08); }
 .cu-trips { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; margin-top: 8px; }
 .cu-trip { border: 1px solid var(--line); border-radius: 12px; padding: 18px; display: grid; gap: 12px; align-content: start; }
 .cu-trip.is-cancelled { opacity: .6; }
