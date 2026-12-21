@@ -1351,45 +1351,137 @@ export function periodOf(type, date) {
 }
 
 let reportPeriod = (() => {
+  const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v ?? "");
   try {
     const saved = JSON.parse(sessionStorage.getItem("fin-period"));
-    if (PERIODS[saved?.type] && /^\d{4}-\d{2}-\d{2}$/.test(saved.date)) return saved;
+    if ((PERIODS[saved?.type] || saved?.type === "CUSTOM") && isDate(saved.date) && (saved.type !== "CUSTOM" || (isDate(saved.from) && isDate(saved.to)))) return saved;
   } catch {
     /* use the default */
   }
   return { type: "MONTH", date: dayOffset(0) };
 })();
 
+/** Financial years to offer: from the earliest entry (at least three years back) to next year. */
+function fyChoices(snap) {
+  const now = Number(fyOf(dayOffset(0)).slice(0, 4));
+  const first = snap.entries.reduce((min, e) => Math.min(min, Number(fyOf(e.voucher_date).slice(0, 4))), now - 3);
+  const list = [];
+  for (let y = now + 1; y >= first; y--) list.push([`${y}-04-01`, `FY ${y}-${String(y + 1).slice(2)}`]);
+  return list;
+}
+
 /** Shared page frame: period and branch filters, print, and the report drawn below. */
 function report(snap, key, build) {
   const out = el("div", null, "fin-stack fin-report");
-  const type = select("period", Object.entries(PERIODS), reportPeriod.type);
+  const type = select("period", [...Object.entries(PERIODS), ["CUSTOM", "Custom dates"]], reportPeriod.type);
   type.className = "tk-input fin-filter";
   type.setAttribute("aria-label", "Period");
-  const date = input("period_date", { type: "date", value: reportPeriod.date });
-  date.setAttribute("aria-label", "Any date in the period");
+  const pickers = box("fin-range");
   const label = el("b", null, "fin-period-label");
+  const where = el("span");
+  const heading = box("fin-period", el("span", "Period"), label, where);
+  let current = { ...reportPeriod };
+
   const draw = () => {
-    if (!date.value) return;
-    reportPeriod = { type: type.value, date: date.value };
+    let period;
+    if (current.type === "CUSTOM") {
+      if (!current.from || !current.to || current.from > current.to) {
+        label.textContent = "Choose a start date on or before the end date";
+        return out.replaceChildren();
+      }
+      period = { from: current.from, to: current.to, label: `${fmtDate(current.from)} – ${fmtDate(current.to)}` };
+    } else period = periodOf(current.type, current.date);
+    reportPeriod = { ...current };
     sessionStorage.setItem("fin-period", JSON.stringify(reportPeriod));
-    const period = periodOf(type.value, date.value);
     label.textContent = period.label;
+    where.textContent = branchFilter ? `· ${branchName(snap, branchFilter)}` : "";
     out.replaceChildren(...[build(snap, period)].flat().filter(Boolean));
   };
-  const step = (dir) => () => {
-    const p = periodOf(type.value, date.value || dayOffset(0));
-    date.value = dir < 0 ? shiftDay(p.from, -1) : shiftDay(p.to, 1);
+  const set = (changes) => {
+    current = { ...current, ...changes };
+    buildPickers();
     draw();
   };
-  const prev = button("‹", "btn btn-ghost-dark fin-step", step(-1));
-  prev.setAttribute("aria-label", "Previous period");
-  const next = button("›", "btn btn-ghost-dark fin-step", step(1));
-  next.setAttribute("aria-label", "Next period");
-  type.addEventListener("change", draw);
-  date.addEventListener("change", draw);
-  const tools = box("co-tools fin-tools no-print", type, box("fin-range", prev, date, next), branchPicker(snap, draw), button("Print", "btn btn-dark", () => window.print()));
-  const heading = box("fin-period", el("span", "Period"), label, branchFilter ? el("span", `· ${branchName(snap, branchFilter)}`) : null);
+  const pick = (name, options, value, aria, onChange) => {
+    const s = select(name, options, value);
+    s.className = "tk-input fin-filter";
+    s.setAttribute("aria-label", aria);
+    s.addEventListener("change", () => onChange(s.value));
+    return s;
+  };
+  const dateBox = (name, value, aria, onChange) => {
+    const d = input(name, { type: "date", value });
+    d.setAttribute("aria-label", aria);
+    d.addEventListener("change", () => d.value && onChange(d.value));
+    return d;
+  };
+
+  // The controls next to the period type: a date, a week, month, quarter or half within a financial year, or two dates.
+  function buildPickers() {
+    const t = current.type;
+    if (t === "CUSTOM") {
+      const p = periodOf("MONTH", current.date);
+      current.from ??= p.from;
+      current.to ??= p.to;
+      pickers.replaceChildren(el("span", "From"), dateBox("period_from", current.from, "From", (v) => set({ from: v })), el("span", "to"), dateBox("period_to", current.to, "To", (v) => set({ to: v })));
+      return;
+    }
+    const fyFrom = fyStart(current.date);
+    const y = Number(fyFrom.slice(0, 4));
+    const fyEnd = `${y + 1}-03-31`;
+    const fy = pick("period_fy", fyChoices(snap), fyFrom, "Financial year", (v) => {
+      // Keep the same place in the newly chosen year (Q2 stays Q2, week 10 stays week 10).
+      const end = `${Number(v.slice(0, 4)) + 1}-03-31`;
+      const daysBetween = (a, b) => Math.round((asDate(b) - asDate(a)) / 86400000);
+      let moved = shiftDay(v, daysBetween(fyFrom, current.date));
+      if (t === "WEEK") {
+        const weekNo = Math.floor(daysBetween(periodOf("WEEK", fyFrom).from, current.date) / 7);
+        moved = shiftDay(periodOf("WEEK", v).from, weekNo * 7);
+        if (moved < v) moved = v;
+      }
+      set({ date: moved > end ? end : moved });
+    });
+    const step = (dir) => () => {
+      const p = periodOf(t, current.date);
+      set({ date: dir < 0 ? shiftDay(p.from, -1) : shiftDay(p.to, 1) });
+    };
+    const prev = button("‹", "btn btn-ghost-dark fin-step", step(-1));
+    prev.setAttribute("aria-label", "Previous period");
+    const next = button("›", "btn btn-ghost-dark fin-step", step(1));
+    next.setAttribute("aria-label", "Next period");
+    let inner = [];
+    if (t === "DAY") inner = [dateBox("period_date", current.date, "Date", (v) => set({ date: v }))];
+    else if (t === "YEAR") inner = [fy];
+    else {
+      const parts = [];
+      if (t === "WEEK") {
+        // Weeks run Monday to Sunday; the first and last week of the year may start or end outside it.
+        let from = periodOf("WEEK", fyFrom).from;
+        for (let n = 1; from <= fyEnd; n++) {
+          const to = shiftDay(from, 6);
+          const anchor = from < fyFrom ? fyFrom : from;
+          parts.push([anchor, `Week ${n} · ${shortFmt.format(asDate(from))} – ${shortFmt.format(asDate(to))}`]);
+          from = shiftDay(from, 7);
+        }
+      } else {
+        const size = { MONTH: 1, QUARTER: 3, HALF: 6 }[t];
+        for (let i = 0; i < 12 / size; i++) {
+          const start = ymd(new Date(y, 3 + i * size, 1));
+          const p = periodOf(t, start);
+          const name = t === "MONTH" ? monthFmt.format(asDate(start)) : `${t === "QUARTER" ? "Q" : "H"}${i + 1} · ${monthFmt.format(asDate(p.from)).split(" ")[0]} – ${monthFmt.format(asDate(p.to)).split(" ")[0]}`;
+          parts.push([start, name]);
+        }
+      }
+      const chosen = periodOf(t, current.date).from;
+      const value = parts.find(([anchor]) => periodOf(t, anchor).from === chosen)?.[0] ?? parts[0][0];
+      inner = [fy, pick("period_part", parts, value, { WEEK: "Week", MONTH: "Month", QUARTER: "Quarter", HALF: "Half year" }[t], (v) => set({ date: v }))];
+    }
+    pickers.replaceChildren(prev, ...inner, next);
+  }
+
+  type.addEventListener("change", () => set({ type: type.value }));
+  const tools = box("co-tools fin-tools no-print", type, pickers, branchPicker(snap, draw), button("Print", "btn btn-dark", () => window.print()));
+  buildPickers();
   draw();
   return [header(key), tools, heading, out];
 }
@@ -1479,8 +1571,8 @@ function profitLoss(snap, period) {
   const tile = (value, label, alert) => stats.append(box(`tk-stat${alert ? " is-alert" : ""}`, el("b", value), el("span", label)));
   tile(money0(income), "Total income");
   tile(money0(total(dEx) + total(iEx)), "Total expenses");
-  tile(money0(gross), gross < 0 ? "Gross loss" : "Gross profit", gross < 0);
-  tile(money0(net), net < 0 ? "Net loss" : "Net profit", net < 0);
+  tile(money0(Math.abs(gross)), gross < 0 ? "Gross loss" : "Gross profit", gross < 0);
+  tile(money0(Math.abs(net)), net < 0 ? "Net loss" : "Net profit", net < 0);
 
   const section = (title, list, emptyText) => panel(title, list.length ? table(AMOUNT_COLS, groupedRows(snap, list), [strong(`Total ${title.toLowerCase()}`), strong(money(total(list)))]) : el("p", emptyText, "tk-empty"));
   const result = (labelText, value) => table(AMOUNT_COLS, [], [strong(value < 0 ? labelText.replace("profit", "loss") : labelText), strong(money(Math.abs(value)))]);
