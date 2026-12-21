@@ -13,6 +13,14 @@
 
 const STATES = "Tamil Nadu";
 
+// Financial years (April to March) offered on the Company page: five back to two ahead.
+const FY_NOW = (() => {
+  const d = new Date();
+  return d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;
+})();
+const fyLabel = (y) => `${y}-${String(y + 1).slice(2)}`;
+const FY_CHOICES = Object.fromEntries(Array.from({ length: 8 }, (_, i) => FY_NOW + 2 - i).map((y) => [fyLabel(y), `FY ${fyLabel(y)} (Apr ${y} – Mar ${y + 1})`]));
+
 export const GROUPS = ["Operations", "Customer care", "Finance", "Financial reports", "Fleet", "Parties", "Organisation", "Admin"];
 
 // Finance pages. They are drawn by company-finance.js and keep their data in
@@ -386,6 +394,8 @@ export const TABLES = {
       { name: "phone", label: "Phone", type: "text", max: 20, format: "phone", list: true },
       { name: "email", label: "Email", type: "text", max: 150, format: "email", list: true },
       { name: "website", label: "Website", type: "text", max: 150 },
+      { name: "current_fy", label: "Financial year in use", type: "select", required: true, default: fyLabel(FY_NOW), list: true, options: FY_CHOICES,
+        hint: "Finance screens and reports open on this year. Change it to look back at, or start, another year." },
       { name: "is_active", label: "Active", type: "bool", default: true },
     ],
   },

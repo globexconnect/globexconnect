@@ -2,7 +2,7 @@
 // driven by the table definitions in company-schema.js.
 import { TABLES, GROUPS, FORMATS, UPPER_FORMATS, ROLES, FINANCE_PAGES, TICKET_DONE } from "./company-schema.js";
 import { renderFinance, financeTiles, resetFinance } from "./company-finance.js";
-import { db, session, dayOffset, pagesFor, visibleRows, bookTrip, setTripStatus, nextStatus, stampTicket, ONLINE } from "./company-store.js";
+import { db, session, dayOffset, pagesFor, visibleRows, bookTrip, setTripStatus, nextStatus, stampTicket, ONLINE, activeFy } from "./company-store.js";
 import { cleanVehicleNumber } from "./trucker-api.js";
 import { countUp } from "./motion.js";
 
@@ -146,12 +146,21 @@ function route() {
   const [wanted, sub = ""] = location.hash.slice(1).split(/\/(.*)/s);
   const key = can(wanted) ? wanted : "dashboard";
   markCurrent(key);
+  showFy();
   if (key === "dashboard") renderDashboard();
   else if (FINANCE_PAGES[key]) renderFinance(view, key, sub, user);
   else renderList(key);
   window.scrollTo(0, 0);
 }
 window.addEventListener("hashchange", route);
+
+/** Financial year in the header, on every screen. Admins can click it to change it. */
+function showFy() {
+  const badge = $("user-fy");
+  badge.textContent = `FY ${activeFy()}`;
+  if (can("company")) badge.href = "#company";
+  else badge.removeAttribute("href");
+}
 
 // ---------------------------------------------------------------- Dashboard
 
@@ -176,7 +185,7 @@ function renderDashboard() {
   const head = el("div", null, "tk-hello");
   head.append(
     el("h1", "Company dashboard"),
-    el("p", `${db.rows("company")[0]?.company_name ?? "GlobeExpress"} · ${dateFmt.format(new Date())} · Signed in as ${user.full_name} (${ROLES[user.role]?.label ?? user.role})`)
+    el("p", `${db.rows("company")[0]?.company_name ?? "GlobeExpress"} · FY ${activeFy()} · ${dateFmt.format(new Date())} · Signed in as ${user.full_name} (${ROLES[user.role]?.label ?? user.role})`)
   );
 
   // Each tile shows only if the user can open the page it links to.
@@ -730,6 +739,7 @@ function buildForm(table, row, message) {
       save.disabled = false;
       return;
     }
+    if (table === "company") showFy();
     renderList(table, `${def.title(values)} ${editing ? "saved" : "added"}.`);
   });
 

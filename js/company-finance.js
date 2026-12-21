@@ -5,7 +5,7 @@
 // Sub-pages use the hash: #sales_invoice/new, #sales_invoice/12,
 // #payment_receipt/new?invoice=12, #ledger/5 ...
 import { FINANCE_PAGES } from "./company-schema.js";
-import { db as portalDb, dayOffset } from "./company-store.js";
+import { db as portalDb, dayOffset, activeFy, fyRange, fyDay } from "./company-store.js";
 import { fin, MODE, GST_MODES, PAY_MODES, invoiceTotals, ledgerBalance, openingOf, fyOf, fyStart } from "./finance-store.js";
 
 // ------------------------------------------------------------------ Helpers
@@ -333,9 +333,11 @@ const typeName = (type) => TYPES[type] ?? type;
 function overview(snap) {
   const out = el("div", null, "fin-stack");
   const draw = () => {
-    const today = dayOffset(0);
+    // The financial year set on the Company page; "this month" is its current (or last) month.
+    const today = fyDay();
     const month = today.slice(0, 7);
-    const fy = fyOf(today);
+    const fy = activeFy();
+    const monthWord = today === dayOffset(0) ? "this month" : `in ${monthFmt.format(asDate(today))}`;
     const inv = snap.invoices.filter((i) => i.status === "POSTED" && inBranch(i));
     const rct = snap.receipts.filter((r) => r.status === "POSTED" && inBranch(r));
     const pay = snap.payments.filter((p) => p.status === "POSTED" && inBranch(p));
@@ -350,12 +352,12 @@ function overview(snap) {
       a.append(el("b", value), el("span", label));
       stats.append(a);
     };
-    tile(money0(inv.filter((i) => i.invoice_date.startsWith(month)).reduce((s, i) => s + i.total_amount, 0)), "Billed this month", "#sales_invoice");
-    tile(money0(rct.filter((r) => r.receipt_date.startsWith(month)).reduce((s, r) => s + r.amount, 0)), "Received this month", "#payment_receipt");
-    tile(money0(pay.filter((p) => p.payment_date.startsWith(month)).reduce((s, p) => s + p.amount, 0)), "Paid out this month", "#payment_voucher");
+    tile(money0(inv.filter((i) => i.invoice_date.startsWith(month)).reduce((s, i) => s + i.total_amount, 0)), `Billed ${monthWord}`, "#sales_invoice");
+    tile(money0(rct.filter((r) => r.receipt_date.startsWith(month)).reduce((s, r) => s + r.amount, 0)), `Received ${monthWord}`, "#payment_receipt");
+    tile(money0(pay.filter((p) => p.payment_date.startsWith(month)).reduce((s, p) => s + p.amount, 0)), `Paid out ${monthWord}`, "#payment_voucher");
     tile(money0(open.reduce((s, i) => s + i.balance, 0)), "Receivables", "#receivables");
     tile(money0(overdue.reduce((s, i) => s + i.balance, 0)), `Overdue (${overdue.length})`, "#receivables", overdue.length > 0);
-    tile(money0(cashBank.reduce((s, l) => s + ledgerBalance(snap, l.ledger_id, { branchId: branchFilter }), 0)), "Cash and bank", "#ledger");
+    tile(money0(cashBank.reduce((s, l) => s + ledgerBalance(snap, l.ledger_id, { branchId: branchFilter, to: today }), 0)), "Cash and bank", "#ledger");
     tile(String(unbilled.length), "Delivered trips not invoiced", "#sales_invoice/new", unbilled.length > 0);
     tile(String(snap.orders.filter((o) => inBranch(o) && ["OPEN", "IN_PROGRESS"].includes(o.status)).length), "Open orders", "#sales_order");
 
@@ -422,10 +424,15 @@ function listTools(snap, draw, { search, filter, addLabel, addHref }) {
     f.setAttribute("aria-label", filter.blank);
     f.addEventListener("change", draw);
   }
+  // Lists open on the financial year set on the Company page.
+  const fy = select("fy", fyChoices(snap).map(([start, name]) => [fyOf(start), name]), activeFy(), { blank: "All years" });
+  fy.className = "tk-input fin-filter";
+  fy.setAttribute("aria-label", "Financial year");
+  fy.addEventListener("change", draw);
   const count = el("span", null, "co-count");
-  const tools = box("co-tools", branchPicker(snap, draw), s, f, count);
+  const tools = box("co-tools", branchPicker(snap, draw), fy, s, f, count);
   const head = box("tk-panel-head", tools, addHref ? link(addLabel, addHref, "btn btn-accent") : null);
-  return { head, search: s, filter: f, count, words: () => s.value.trim().toLowerCase() };
+  return { head, search: s, filter: f, count, words: () => s.value.trim().toLowerCase(), inFy: (date) => !fy.value || fyOf(date) === fy.value, fy: () => fy.value };
 }
 
 function orderList(snap) {
@@ -433,7 +440,7 @@ function orderList(snap) {
   const tools = listTools(snap, () => draw(), { search: "Search orders", filter: { blank: "All statuses", options: Object.fromEntries(Object.entries(ORDER_STATUS).map(([k, v]) => [k, v[0]])) }, addLabel: "New order", addHref: "#sales_order/new" });
   const invoiced = (o) => snap.invoices.filter((i) => i.sales_order_id === o.sales_order_id && i.status === "POSTED").reduce((s, i) => s + i.taxable_amount, 0);
   const draw = () => {
-    const rows = snap.orders.filter(inBranch)
+    const rows = snap.orders.filter(inBranch).filter((o) => tools.inFy(o.order_date))
       .filter((o) => !tools.filter.value || o.status === tools.filter.value)
       .filter((o) => !tools.words() || [o.order_no, partyName(snap, o.party_id), o.from_city, o.to_city, o.customer_ref, o.goods_description].join(" ").toLowerCase().includes(tools.words()))
       .sort((a, b) => b.order_date.localeCompare(a.order_date) || b.sales_order_id - a.sales_order_id);
@@ -545,7 +552,7 @@ function invoiceList(snap) {
   const tools = listTools(snap, () => draw(), { search: "Search invoices", filter: { blank: "All invoices", options: STATES }, addLabel: "New invoice", addHref: "#sales_invoice/new" });
   const draw = () => {
     const want = tools.filter.value;
-    const rows = snap.invoices.filter(inBranch)
+    const rows = snap.invoices.filter(inBranch).filter((i) => tools.inFy(i.invoice_date))
       .filter((i) => !want || (want === "CANCELLED" ? i.status === "CANCELLED" : i.status === "POSTED" && (want === "PAID" ? i.balance <= 0 : want === "OVERDUE" ? i.balance > 0 && i.days_overdue > 0 : i.balance > 0)))
       .filter((i) => !tools.words() || [i.invoice_no, partyName(snap, i.party_id), i.remarks].join(" ").toLowerCase().includes(tools.words()))
       .sort((a, b) => b.invoice_date.localeCompare(a.invoice_date) || b.invoice_id - a.invoice_id);
@@ -836,7 +843,7 @@ function receiptList(snap) {
   const body = el("div");
   const tools = listTools(snap, () => draw(), { search: "Search receipts", filter: { blank: "All modes", options: PAY_MODES }, addLabel: "Record payment", addHref: "#payment_receipt/new" });
   const draw = () => {
-    const rows = snap.receipts.filter(inBranch)
+    const rows = snap.receipts.filter(inBranch).filter((r) => tools.inFy(r.receipt_date))
       .filter((r) => !tools.filter.value || r.mode === tools.filter.value)
       .filter((r) => !tools.words() || [r.receipt_no, partyName(snap, r.party_id), r.reference_no, r.remarks].join(" ").toLowerCase().includes(tools.words()))
       .sort((a, b) => b.receipt_date.localeCompare(a.receipt_date) || b.receipt_id - a.receipt_id);
@@ -1062,7 +1069,7 @@ function paymentList(snap) {
   const body = el("div");
   const tools = listTools(snap, () => draw(), { search: "Search payments", filter: { blank: "All modes", options: PAY_MODES }, addLabel: "Record payment", addHref: "#payment_voucher/new" });
   const draw = () => {
-    const rows = snap.payments.filter(inBranch)
+    const rows = snap.payments.filter(inBranch).filter((p) => tools.inFy(p.payment_date))
       .filter((p) => !tools.filter.value || p.mode === tools.filter.value)
       .filter((p) => !tools.words() || [p.payment_no, snap.ledger.get(p.paid_to_ledger_id)?.ledger_name, p.reference_no, p.remarks, snap.trip.get(p.shipment_id)?.shipment_no].join(" ").toLowerCase().includes(tools.words()))
       .sort((a, b) => b.payment_date.localeCompare(a.payment_date) || String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
@@ -1170,13 +1177,15 @@ function ledgerList(snap) {
   tools.count.before(hzBox);
   hideZero.addEventListener("change", () => draw());
   const draw = () => {
+    // Balances at the end of the chosen financial year (today, for the year in progress or all years).
+    const asAt = tools.fy() ? fyDay(tools.fy()) : dayOffset(0);
     const rows = snap.ledgers
       .filter((l) => !tools.filter.value || l.group_id === Number(tools.filter.value))
       .filter((l) => !tools.words() || [l.ledger_name, snap.group.get(l.group_id)?.group_name].join(" ").toLowerCase().includes(tools.words()))
-      .map((l) => ({ l, g: snap.group.get(l.group_id), bal: ledgerBalance(snap, l.ledger_id, { branchId: branchFilter }) }))
+      .map((l) => ({ l, g: snap.group.get(l.group_id), bal: ledgerBalance(snap, l.ledger_id, { branchId: branchFilter, to: asAt }) }))
       .filter((r) => !hideZero.checked || Math.abs(r.bal) >= 0.005)
       .sort((a, b) => a.g.sort_order - b.g.sort_order || a.l.ledger_name.localeCompare(b.l.ledger_name));
-    tools.count.textContent = `${rows.length} ledgers`;
+    tools.count.textContent = `${rows.length} ledgers · balances as at ${fmtDate(asAt)}`;
     const dr = rows.reduce((s, r) => s + Math.max(r.bal, 0), 0);
     const cr = rows.reduce((s, r) => s + Math.max(-r.bal, 0), 0);
     body.replaceChildren(rows.length ? table(
@@ -1253,9 +1262,8 @@ const NATURE_ORDER = (snap) => Object.entries(NATURE).map(([k, label]) => [label
 function statement(snap, id, query) {
   const l = snap.ledger.get(id);
   if (!l) return [header("ledger"), el("p", "That ledger no longer exists.", "tk-msg is-error")];
-  const today = dayOffset(0);
-  const from = input("from", { type: "date", value: query.get("from") ?? fyStart(today) });
-  const to = input("to", { type: "date", value: query.get("to") ?? today });
+  const from = input("from", { type: "date", value: query.get("from") ?? fyRange().from });
+  const to = input("to", { type: "date", value: query.get("to") ?? fyDay() });
   from.setAttribute("aria-label", "From");
   to.setAttribute("aria-label", "To");
   const out = el("div");
@@ -1350,21 +1358,23 @@ export function periodOf(type, date) {
   return { from, to, label };
 }
 
-let reportPeriod = (() => {
+function loadPeriod() {
   const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v ?? "");
   try {
     const saved = JSON.parse(sessionStorage.getItem("fin-period"));
-    if ((PERIODS[saved?.type] || saved?.type === "CUSTOM") && isDate(saved.date) && (saved.type !== "CUSTOM" || (isDate(saved.from) && isDate(saved.to)))) return saved;
+    // A period picked under another financial year setting starts again on the new year.
+    if (saved?.fy === activeFy() && (PERIODS[saved.type] || saved.type === "CUSTOM") && isDate(saved.date) && (saved.type !== "CUSTOM" || (isDate(saved.from) && isDate(saved.to)))) return saved;
   } catch {
     /* use the default */
   }
-  return { type: "MONTH", date: dayOffset(0) };
-})();
+  return { type: "MONTH", date: fyDay(), fy: activeFy() };
+}
+let reportPeriod = null;
 
 /** Financial years to offer: from the earliest entry (at least three years back) to next year. */
 function fyChoices(snap) {
-  const now = Number(fyOf(dayOffset(0)).slice(0, 4));
-  const first = snap.entries.reduce((min, e) => Math.min(min, Number(fyOf(e.voucher_date).slice(0, 4))), now - 3);
+  const now = Math.max(Number(fyOf(dayOffset(0)).slice(0, 4)), Number(activeFy().slice(0, 4)));
+  const first = snap.entries.reduce((min, e) => Math.min(min, Number(fyOf(e.voucher_date).slice(0, 4))), Math.min(now - 3, Number(activeFy().slice(0, 4))));
   const list = [];
   for (let y = now + 1; y >= first; y--) list.push([`${y}-04-01`, `FY ${y}-${String(y + 1).slice(2)}`]);
   return list;
@@ -1373,6 +1383,7 @@ function fyChoices(snap) {
 /** Shared page frame: period and branch filters, print, and the report drawn below. */
 function report(snap, key, build) {
   const out = el("div", null, "fin-stack fin-report");
+  if (reportPeriod?.fy !== activeFy()) reportPeriod = loadPeriod();
   const type = select("period", [...Object.entries(PERIODS), ["CUSTOM", "Custom dates"]], reportPeriod.type);
   type.className = "tk-input fin-filter";
   type.setAttribute("aria-label", "Period");
@@ -1391,7 +1402,7 @@ function report(snap, key, build) {
       }
       period = { from: current.from, to: current.to, label: `${fmtDate(current.from)} – ${fmtDate(current.to)}` };
     } else period = periodOf(current.type, current.date);
-    reportPeriod = { ...current };
+    reportPeriod = { ...current, fy: activeFy() };
     sessionStorage.setItem("fin-period", JSON.stringify(reportPeriod));
     label.textContent = period.label;
     where.textContent = branchFilter ? `· ${branchName(snap, branchFilter)}` : "";

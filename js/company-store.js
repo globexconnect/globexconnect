@@ -265,6 +265,28 @@ export const db = {
 // }
 
 /** YYYY-MM-DD for today plus `days`, in local time. */
+/** '2026-27' for a YYYY-MM-DD date. The financial year starts in April. */
+export function fyName(date) {
+  const [y, m] = date.split("-").map(Number);
+  const start = m >= 4 ? y : y - 1;
+  return `${start}-${String(start + 1).slice(2)}`;
+}
+/** The financial year chosen on the Company page, else the one today falls in. */
+export function activeFy() {
+  const set = db.rows("company")[0]?.current_fy;
+  return /^\d{4}-\d{2}$/.test(set ?? "") ? set : fyName(dayOffset(0));
+}
+/** First and last day of a financial year such as '2026-27'. */
+export function fyRange(fy = activeFy()) {
+  const y = Number(fy.slice(0, 4));
+  return { from: `${y}-04-01`, to: `${y + 1}-03-31` };
+}
+/** The day screens start from: today in the current year, else the end (or start) of the chosen year. */
+export function fyDay(fy = activeFy()) {
+  const { from, to } = fyRange(fy);
+  const today = dayOffset(0);
+  return today < from ? from : today > to ? to : today;
+}
 export function dayOffset(days = 0) {
   const d = new Date();
   d.setDate(d.getDate() + days);
