@@ -145,11 +145,18 @@ function route() {
   // Finance pages have their own sub-pages: #sales_invoice/new, #ledger/12 ...
   const [wanted, sub = ""] = location.hash.slice(1).split(/\/(.*)/s);
   const key = can(wanted) ? wanted : "dashboard";
-  markCurrent(key);
-  showFy();
-  if (key === "dashboard") renderDashboard();
-  else if (FINANCE_PAGES[key]) renderFinance(view, key, sub, user);
-  else renderList(key);
+  try {
+    markCurrent(key);
+    showFy();
+    if (key === "dashboard") renderDashboard();
+    else if (FINANCE_PAGES[key]) renderFinance(view, key, sub, user);
+    else renderList(key);
+  } catch (error) {
+    // Show what went wrong rather than an empty page.
+    console.error(error);
+    view.replaceChildren(el("div", null, "tk-panel"));
+    view.firstChild.append(el("h2", "This screen could not be shown"), el("p", `Error: ${error.message}`, "tk-msg is-error"), el("p", "Other pages in the sidebar still work. Tell us the error above so we can fix it."));
+  }
   window.scrollTo(0, 0);
 }
 window.addEventListener("hashchange", route);
@@ -753,6 +760,7 @@ try {
 } catch (error) {
   document.body.classList.remove("tk-wait");
   view.replaceChildren(el("p", `Could not load data from Supabase: ${error.message}`, "tk-msg is-error"));
+  window.coReady = true;
   throw error;
 }
 user = session.get();
@@ -766,7 +774,11 @@ if (!user) {
     await session.signOut();
     location.assign("../");
   });
-  buildSidebar();
-  route();
-  document.body.classList.remove("tk-wait");
+  window.coReady = true; // the page's own fallback (in index.html) stands down
+  try {
+    buildSidebar();
+    route();
+  } finally {
+    document.body.classList.remove("tk-wait");
+  }
 }

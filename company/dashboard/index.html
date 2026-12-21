@@ -36,39 +36,65 @@
     <main class="tk-dash"><div class="tk-view" id="view"></div></main>
   </div>
 
+  <script>
+    // If the page script cannot start (an error, or a half-updated copy of the
+    // site in the browser), say so instead of staying blank, and keep Sign out working.
+    (function () {
+      var problem = "";
+      window.addEventListener("error", function (e) { problem = problem || (e.message || "A script could not load."); }, true);
+      document.addEventListener("click", function (e) {
+        if (window.coReady || !e.target.closest || !e.target.closest("#sign-out")) return;
+        try {
+          var state = JSON.parse(localStorage.getItem("globeexpress-data-v3"));
+          if (state) { state.session = null; localStorage.setItem("globeexpress-data-v3", JSON.stringify(state)); }
+        } catch (err) { /* nothing saved */ }
+        location.assign("../");
+      });
+      setTimeout(function () {
+        if (window.coReady) return;
+        var view = document.getElementById("view");
+        document.body.classList.remove("tk-wait");
+        view.innerHTML = '<div class="tk-panel"><h2>This page did not load</h2><p class="tk-msg is-error"></p>' +
+          '<p>Reload the page. If it stays like this, press Cmd + Shift + R (Ctrl + Shift + R on Windows) to fetch the newest copy of the site.</p>' +
+          '<p><button type="button" class="btn btn-accent">Reload</button></p></div>';
+        view.querySelector(".tk-msg").textContent = problem ? "Error: " + problem : "The page script did not start.";
+        view.querySelector("button").addEventListener("click", function () { location.reload(); });
+      }, 8000);
+    })();
+  </script>
   <script type="importmap">
   {
     "imports": {
-      "../../js/company-dashboard.js": "../../js/company-dashboard.js?v=20261221b",
-      "../../js/company-finance.js": "../../js/company-finance.js?v=20261221b",
-      "../../js/company-login.js": "../../js/company-login.js?v=20261221b",
-      "../../js/company-schema.js": "../../js/company-schema.js?v=20261221b",
-      "../../js/company-store.js": "../../js/company-store.js?v=20261221b",
-      "../../js/customer-api.js": "../../js/customer-api.js?v=20261221b",
-      "../../js/customer-dashboard.js": "../../js/customer-dashboard.js?v=20261221b",
-      "../../js/customer-login.js": "../../js/customer-login.js?v=20261221b",
-      "../../js/festival-dates.js": "../../js/festival-dates.js?v=20261221b",
-      "../../js/festival-effects.js": "../../js/festival-effects.js?v=20261221b",
-      "../../js/festival.js": "../../js/festival.js?v=20261221b",
-      "../../js/finance-store.js": "../../js/finance-store.js?v=20261221b",
-      "../../js/hero-card.js": "../../js/hero-card.js?v=20261221b",
-      "../../js/main.js": "../../js/main.js?v=20261221b",
-      "../../js/mobile.js": "../../js/mobile.js?v=20261221b",
-      "../../js/motion.js": "../../js/motion.js?v=20261221b",
-      "../../js/pin-picker.js": "../../js/pin-picker.js?v=20261221b",
-      "../../js/quote-form.js": "../../js/quote-form.js?v=20261221b",
-      "../../js/supabase-client.js": "../../js/supabase-client.js?v=20261221b",
-      "../../js/supabase-config.js": "../../js/supabase-config.js?v=20261221b",
-      "../../js/ticket-ui.js": "../../js/ticket-ui.js?v=20261221b",
-      "../../js/trucker-api.js": "../../js/trucker-api.js?v=20261221b",
-      "../../js/trucker-dashboard.js": "../../js/trucker-dashboard.js?v=20261221b",
-      "../../js/trucker-forms.js": "../../js/trucker-forms.js?v=20261221b",
-      "../../js/trucker-login.js": "../../js/trucker-login.js?v=20261221b",
-      "../../js/trucker-register.js": "../../js/trucker-register.js?v=20261221b"
+      "../../js/company-dashboard.js": "../../js/company-dashboard.js?v=20261221c",
+      "../../js/company-finance.js": "../../js/company-finance.js?v=20261221c",
+      "../../js/company-login.js": "../../js/company-login.js?v=20261221c",
+      "../../js/company-schema.js": "../../js/company-schema.js?v=20261221c",
+      "../../js/company-store.js": "../../js/company-store.js?v=20261221c",
+      "../../js/customer-api.js": "../../js/customer-api.js?v=20261221c",
+      "../../js/customer-dashboard.js": "../../js/customer-dashboard.js?v=20261221c",
+      "../../js/customer-login.js": "../../js/customer-login.js?v=20261221c",
+      "../../js/festival-dates.js": "../../js/festival-dates.js?v=20261221c",
+      "../../js/festival-effects.js": "../../js/festival-effects.js?v=20261221c",
+      "../../js/festival.js": "../../js/festival.js?v=20261221c",
+      "../../js/finance-store.js": "../../js/finance-store.js?v=20261221c",
+      "../../js/hero-card.js": "../../js/hero-card.js?v=20261221c",
+      "../../js/main.js": "../../js/main.js?v=20261221c",
+      "../../js/mobile.js": "../../js/mobile.js?v=20261221c",
+      "../../js/motion.js": "../../js/motion.js?v=20261221c",
+      "../../js/pin-picker.js": "../../js/pin-picker.js?v=20261221c",
+      "../../js/quote-form.js": "../../js/quote-form.js?v=20261221c",
+      "../../js/supabase-client.js": "../../js/supabase-client.js?v=20261221c",
+      "../../js/supabase-config.js": "../../js/supabase-config.js?v=20261221c",
+      "../../js/ticket-ui.js": "../../js/ticket-ui.js?v=20261221c",
+      "../../js/trucker-api.js": "../../js/trucker-api.js?v=20261221c",
+      "../../js/trucker-dashboard.js": "../../js/trucker-dashboard.js?v=20261221c",
+      "../../js/trucker-forms.js": "../../js/trucker-forms.js?v=20261221c",
+      "../../js/trucker-login.js": "../../js/trucker-login.js?v=20261221c",
+      "../../js/trucker-register.js": "../../js/trucker-register.js?v=20261221c"
     }
   }
   </script>
-  <script type="module" src="../../js/company-dashboard.js?v=20261221b"></script>
-  <script type="module" src="../../js/festival.js?v=20261221b"></script>
+  <script type="module" src="../../js/company-dashboard.js?v=20261221c"></script>
+  <script type="module" src="../../js/festival.js?v=20261221c"></script>
 </body>
 </html>
